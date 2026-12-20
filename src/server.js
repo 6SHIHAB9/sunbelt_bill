@@ -80,8 +80,7 @@ app.post("/generate-bill", async (req, res) => {
         }
 
         const download_url =
-            `${req.protocol}://${req.get("host")}` +
-            `/download-bill?agreement_id=${encodeURIComponent(agreement_id)}`;
+    `https://sunbelt-bill.onrender.com/download-bill?agreement_id=${encodeURIComponent(agreement_id)}`;
 
         res.json({
             success: true,
