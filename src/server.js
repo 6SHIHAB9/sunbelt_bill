@@ -12,6 +12,31 @@ const app = express();
 app.use(express.json());
 
 // ==========================================
+// API KEY AUTHENTICATION
+// ==========================================
+
+function authenticateApiKey(req, res, next) {
+
+    const apiKey = req.headers["x-api-key"];
+
+    if (!process.env.SUNBELT_API_KEY) {
+        return res.status(500).json({
+            success: false,
+            error: "API authentication configuration missing"
+        });
+    }
+
+    if (!apiKey || apiKey !== process.env.SUNBELT_API_KEY) {
+        return res.status(401).json({
+            success: false,
+            error: "Unauthorized. Invalid or missing API key."
+        });
+    }
+
+    next();
+}
+
+// ==========================================
 // HEALTH CHECK
 // ==========================================
 
@@ -57,7 +82,7 @@ async function getRental(agreement_id) {
 // GENERATE DOWNLOAD URL
 // ==========================================
 
-app.post("/generate-bill", async (req, res) => {
+app.post("/generate-bill", authenticateApiKey, async (req, res) => {
 
     try {
 
