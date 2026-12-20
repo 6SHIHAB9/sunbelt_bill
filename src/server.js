@@ -1,3 +1,4 @@
+
 const express = require("express");
 const axios = require("axios");
 const PDFDocument = require("pdfkit");
@@ -21,14 +22,96 @@ app.get("/", (req, res) => {
 });
 
 // ==========================================
-// GENERATE RENTAL BILL
+// FETCH RENTAL DETAILS
+// ==========================================
+
+async function getRental(agreement_id) {
+
+    if (!process.env.DBFORGE_URL || !process.env.DBFORGE_API_KEY) {
+        throw new Error("DBForge configuration missing");
+    }
+
+    console.log("Fetching rental:", agreement_id);
+
+    const response = await axios.get(
+        process.env.DBFORGE_URL,
+        {
+            params: { agreement_id },
+            headers: {
+                Authorization: `Bearer ${process.env.DBFORGE_API_KEY.trim()}`
+            },
+            timeout: 15000
+        }
+    );
+
+    const rental = response.data.data?.[0];
+
+    if (!rental) {
+        return null;
+    }
+
+    return rental;
+}
+
+// ==========================================
+// GENERATE DOWNLOAD URL
 // ==========================================
 
 app.post("/generate-bill", async (req, res) => {
 
     try {
 
-        // Get Agreement ID
+        const { agreement_id } = req.query;
+
+        if (!agreement_id) {
+            return res.status(400).json({
+                success: false,
+                error: "Agreement ID is required"
+            });
+        }
+
+        const rental = await getRental(agreement_id);
+
+        if (!rental) {
+            return res.status(404).json({
+                success: false,
+                error: "Rental agreement not found"
+            });
+        }
+
+        const download_url =
+            `${req.protocol}://${req.get("host")}` +
+            `/download-bill?agreement_id=${encodeURIComponent(agreement_id)}`;
+
+        res.json({
+            success: true,
+            agreement_id,
+            download_url
+        });
+
+        console.log("Bill download URL generated:", agreement_id);
+
+    } catch (error) {
+
+        console.error("Generate URL Error:", error.message);
+
+        res.status(500).json({
+            success: false,
+            error: "Failed to generate bill URL"
+        });
+
+    }
+
+});
+
+// ==========================================
+// DOWNLOAD ORIGINAL DESIGNED PDF
+// ==========================================
+
+app.get("/download-bill", async (req, res) => {
+
+    try {
+
         const { agreement_id } = req.query;
 
         if (!agreement_id) {
@@ -37,32 +120,7 @@ app.post("/generate-bill", async (req, res) => {
             });
         }
 
-        // Validate Environment Variables
-        if (!process.env.DBFORGE_URL || !process.env.DBFORGE_API_KEY) {
-            return res.status(500).json({
-                error: "DBForge configuration missing"
-            });
-        }
-
-        // Fetch Rental Details from DBForge
-        console.log("Fetching rental:", agreement_id);
-
-        const response = await axios.get(
-            process.env.DBFORGE_URL,
-            {
-                params: {
-                    agreement_id: agreement_id
-                },
-                headers: {
-                    Authorization: `Bearer ${process.env.DBFORGE_API_KEY.trim()}`
-                },
-                timeout: 15000
-            }
-        );
-
-        console.log("DBForge response received");
-
-        const rental = response.data.data?.[0];
+        const rental = await getRental(agreement_id);
 
         if (!rental) {
             return res.status(404).json({
@@ -71,6 +129,7 @@ app.post("/generate-bill", async (req, res) => {
         }
 
         // Validate Amount
+
         const total = Number(rental.total_amount);
 
         if (!Number.isFinite(total)) {
@@ -103,6 +162,7 @@ app.post("/generate-bill", async (req, res) => {
         doc.pipe(res);
 
         // Colors
+
         const green = "#00583D";
         const darkGreen = "#003B2B";
         const yellow = "#FFD500";
@@ -121,6 +181,7 @@ app.post("/generate-bill", async (req, res) => {
             .fill(darkGreen);
 
         // Equipment Image
+
         const imagePath = path.join(
             __dirname,
             "../assets/sunbelt-equipment-hero.png"
@@ -134,10 +195,12 @@ app.post("/generate-bill", async (req, res) => {
         }
 
         // Yellow Header Accent
+
         doc.rect(0, 155, pageWidth, 7)
             .fill(yellow);
 
         // Brand Icon
+
         doc.circle(65, 65, 25)
             .fill(yellow);
 
@@ -145,6 +208,7 @@ app.post("/generate-bill", async (req, res) => {
             .fill(darkGreen);
 
         // Brand Name
+
         doc.fillColor("#FFFFFF")
             .font("Helvetica-Bold")
             .fontSize(23)
@@ -159,6 +223,7 @@ app.post("/generate-bill", async (req, res) => {
             .text("EQUIPMENT. SOLUTIONS. SUCCESS.", 105, 105);
 
         // Invoice Title
+
         doc.fillColor(darkText)
             .font("Helvetica-Bold")
             .fontSize(31)
@@ -174,6 +239,7 @@ app.post("/generate-bill", async (req, res) => {
             .text("Your Equipment Rental Details", margin, 275);
 
         // Invoice Reference Box
+
         doc.roundedRect(375, 205, 180, 75, 12)
             .fill(yellow);
 
@@ -186,6 +252,7 @@ app.post("/generate-bill", async (req, res) => {
             .text(rental.agreement_id, 390, 241);
 
         // Divider
+
         doc.rect(margin, 305, 515, 4)
             .fill(yellow);
 
@@ -203,10 +270,12 @@ app.post("/generate-bill", async (req, res) => {
         y += 28;
 
         // Details Card
+
         doc.roundedRect(margin, y, 515, 125, 10)
             .fill(lightGray);
 
         // Vertical Divider
+
         doc.moveTo(297, y + 15)
             .lineTo(297, y + 110)
             .strokeColor("#D5DDD8")
@@ -216,6 +285,7 @@ app.post("/generate-bill", async (req, res) => {
         const rightX = 320;
 
         // Agreement ID
+
         doc.font("Helvetica")
             .fontSize(9)
             .fillColor(muted)
@@ -227,6 +297,7 @@ app.post("/generate-bill", async (req, res) => {
             .text(rental.agreement_id, leftX, y + 34);
 
         // Customer ID
+
         doc.font("Helvetica")
             .fontSize(9)
             .fillColor(muted)
@@ -238,6 +309,7 @@ app.post("/generate-bill", async (req, res) => {
             .text(rental.customer_id, leftX, y + 83);
 
         // Start Date
+
         doc.font("Helvetica")
             .fontSize(9)
             .fillColor(muted)
@@ -249,6 +321,7 @@ app.post("/generate-bill", async (req, res) => {
             .text(String(rental.start_date), rightX, y + 34);
 
         // Return Date
+
         doc.font("Helvetica")
             .fontSize(9)
             .fillColor(muted)
@@ -273,6 +346,7 @@ app.post("/generate-bill", async (req, res) => {
         y += 30;
 
         // Table Header
+
         doc.roundedRect(margin, y, 515, 38, 5)
             .fill(yellow);
 
@@ -285,6 +359,7 @@ app.post("/generate-bill", async (req, res) => {
         doc.text("AMOUNT", 430, y + 14);
 
         // Table Row
+
         y += 38;
 
         doc.rect(margin, y, 515, 48)
@@ -308,6 +383,7 @@ app.post("/generate-bill", async (req, res) => {
             .fill(darkGreen);
 
         // Yellow Border
+
         doc.roundedRect(285, y, 270, 90, 10)
             .lineWidth(3)
             .strokeColor(yellow)
@@ -358,6 +434,7 @@ app.post("/generate-bill", async (req, res) => {
             );
 
         // Finish PDF
+
         doc.end();
 
         console.log("Invoice generated:", agreement_id);
